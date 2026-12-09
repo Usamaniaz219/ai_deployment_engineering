@@ -1,0 +1,98 @@
+name: Labs
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lab-01-fixed:
+    name: "Lab 01: fixed app runs in Docker"
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: 01-works-locally-breaks-in-docker
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build -t ai-lab .
+
+      - name: Run container with the secret passed at run time
+        run: |
+          cp .env.example .env
+          docker run -d --name lab1 --env-file .env -p 5000:5000 ai-lab
+
+      - name: Health check from the host
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:5000/health; then exit 0; fi
+            sleep 1
+          done
+          docker logs lab1
+          exit 1
+
+      - name: Predict on a real image
+        run: |
+          docker exec lab1 python -c "
+          import cv2, numpy as np, urllib.request, json
+          ok, png = cv2.imencode('.png', np.full((32, 32, 3), 200, np.uint8))
+          req = urllib.request.Request('http://127.0.0.1:5000/predict', data=png.tobytes(), method='POST')
+          body = json.load(urllib.request.urlopen(req))
+          print(body)
+          assert body['prediction'] in ('cat', 'dog')
+          "
+
+      - name: Container logs
+        if: always()
+        run: docker logs lab1 || true
+
+  lab-01-original:
+    name: "Lab 01: original version still reproduces bug 1"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Build the original, unfixed lab from history
+        run: |
+          mkdir -p /tmp/original
+          git archive 79350c5 App_work_local_not_in_docker | tar -x -C /tmp/original
+          docker build -t ai-lab-original /tmp/original/App_work_local_not_in_docker
+
+      - name: Expect the container to crash with the missing libGL error
+        run: |
+          docker run --name original ai-lab-original || true
+          docker logs original 2>&1 | tee original.log
+          grep -q "libGL.so.1" original.log
+
+  lab-02:
+    name: "Lab 02: resolved container stays up"
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: 02-container-startup-failure
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build -t fastapi-startup-failure .
+
+      - name: Run and check the endpoint
+        run: |
+          docker run -d --name lab2 -p 8000:8000 fastapi-startup-failure
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8000/ | grep -q "FastAPI is working"; then
+              docker inspect -f 'status={{.State.Status}} pid={{.State.Pid}}' lab2
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs lab2
+          exit 1
