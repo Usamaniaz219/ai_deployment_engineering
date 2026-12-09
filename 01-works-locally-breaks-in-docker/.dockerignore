@@ -2,5 +2,9 @@ __pycache__/
 *.pyc
 .git
 .venv
+venv/
+# Secrets reach the container at run time (--env-file), never through the image.
 .env
+# The model is trained during the build (see Dockerfile), so local copies are excluded.
 *.pkl
+models/

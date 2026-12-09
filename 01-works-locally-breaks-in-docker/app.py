@@ -7,7 +7,7 @@ A tiny "AI" image-classification API, built with FastAPI.
 """
 import os
 
-import cv2
+import cv2  # Fix 1: from opencv-python-headless, which needs no libGL in slim images
 import numpy as np
 import joblib
 import uvicorn
@@ -49,5 +49,9 @@ async def predict(request: Request):
 
 
 if __name__ == "__main__":
-    print("[startup] starting FastAPI app on 127.0.0.1:5000")
-    uvicorn.run(app, host="127.0.0.1", port=5000)
+    # Fix 4: listen on all interfaces. 127.0.0.1 inside a container only accepts
+    # connections from the container itself, so -p 5000:5000 could never reach it.
+    host = os.environ.get("HOST", "0.0.0.0")
+    port = int(os.environ.get("PORT", "5000"))
+    print(f"[startup] starting FastAPI app on {host}:{port}")
+    uvicorn.run(app, host=host, port=port)
